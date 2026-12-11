@@ -322,6 +322,22 @@ a.team:hover .team-cta { color: var(--red); }
 .is-hidden { display: none !important; }
 .roster-note { text-align: center; color: var(--gray); font-size: 0.85rem; margin-top: 1rem; }
 
+/* ---------- Store ---------- */
+.nav-links .nav-store { color: var(--red); }
+.store-band {
+  background: linear-gradient(90deg, #1f0608, var(--black-2) 60%);
+  border-top: 2px solid var(--red); border-bottom: 1px solid rgba(232, 20, 28, 0.3);
+}
+.store-inner {
+  max-width: 1100px; margin: 0 auto; padding: 2.4rem 1.2rem;
+  display: flex; justify-content: space-between; align-items: center; gap: 1.5rem; flex-wrap: wrap;
+}
+.store-kicker { font-family: var(--font-accent); letter-spacing: 0.35em; color: var(--red); font-size: 0.95rem; }
+.store-title { font-family: var(--font-display); font-size: clamp(1.8rem, 5vw, 2.8rem); color: var(--white); transform: skewX(-4deg); line-height: 1.05; }
+.store-title em { color: var(--red); font-style: normal; }
+.muted-line { color: var(--gray); margin-top: 0.3rem; }
+@media (max-width: 720px) { .store-inner { justify-content: center; text-align: center; } }
+
 /* ---------- Sponsors ---------- */
 .sponsor-grid {
   display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 1.2rem;
