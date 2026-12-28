@@ -39,6 +39,10 @@
     .player-row.open-slot .open-label { font-family: var(--font-accent); letter-spacing: 0.16em; color: var(--gray); }
     .btn-sm:disabled { opacity: 0.45; cursor: not-allowed; }
     .player-row input { padding: 0.45rem 0.6rem; font-size: 0.95rem; }
+    .player-row .cell { background: transparent; border: 1px solid transparent; color: var(--silver); text-align: left; padding: 0.45rem 0.6rem; cursor: text; width: 100%; font: 0.95rem var(--font-body); }
+    .player-row .cell:hover, .player-row .cell:focus { border-color: rgba(232,20,28,0.55); background: #141418; outline: none; }
+    .player-row .cell.empty { color: var(--gray); }
+    .player-row .cell.saving { opacity: 0.65; }
     .status { margin-top: 0.8rem; min-height: 1.2em; font-size: 0.9rem; }
     .status.ok { color: #6fd36f; } .status.err { color: var(--red); }
     .editors li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.5rem 0; border-bottom: 1px solid rgba(255,255,255,0.07); list-style: none; }
@@ -122,6 +126,7 @@
           <div>
             <div class="slot-count" id="slotCount">12 <em>SLOTS</em></div>
             <p class="muted" id="slotHint">Add or take away roster spots for this age group. Changes save immediately and show on the live roster page.</p>
+            <p class="muted">Click any player field to edit just that value. It saves to the database when you leave the field or press Enter. Other fields on the row stay unchanged.</p>
           </div>
           <div class="row-actions">
             <button type="button" class="btn btn-dark btn-sm" id="removeSlotBtn">Take away slot</button>
@@ -163,7 +168,9 @@
     const MAX_SLOTS = 40;
 
     let teams = [], currentTeam = null, recovering = false;
+    let editingCell = null;
     const rosterSizeOf = (team) => team?.roster_size ?? DEFAULT_ROSTER_SIZE;
+    const FIELD_LABELS = { jersey_number: 'jersey number', first_name: 'first name', last_name: 'last name', position: 'position', note: 'note' };
 
     // ---------- Auth ----------
     async function route() {
@@ -253,25 +260,143 @@
         status('playerStatus', canAdd
           ? `${data.length} of ${size} ${team.name} spots filled.`
           : `${team.name} is full (${data.length} of ${size}). Add a slot to put another player on the roster.`);
+        editingCell = null;
         $('players').querySelectorAll('[data-save]').forEach((b) => b.addEventListener('click', () => savePlayer(b.closest('.player-row'))));
         $('players').querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => deletePlayer(b.dataset.del, b.closest('.player-row'))));
-        $('players').querySelectorAll('.player-row input').forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); savePlayer(i.closest('.player-row')); } }));
+        $('players').querySelectorAll('.player-row.new input').forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); savePlayer(i.closest('.player-row')); } }));
+        $('players').querySelectorAll('.player-row .cell').forEach((cell) => cell.addEventListener('click', () => startCellEdit(cell)));
       } catch (err) {
         status('playerStatus', err.message || 'Could not load this roster from the database.', false);
       }
     }
+    function displayValue(field, value) {
+      if (value === null || value === undefined || value === '') return field === 'jersey_number' ? '#' : '—';
+      return String(value);
+    }
+    function cellButton(field, value) {
+      const empty = value === null || value === undefined || value === '';
+      return `<button type="button" class="cell ${empty ? 'empty' : ''} ${field === 'note' ? 'span2' : ''}" data-field="${field}" data-value="${esc(value ?? '')}" title="Click to edit ${FIELD_LABELS[field]}">${esc(displayValue(field, value))}</button>`;
+    }
     function playerRow(p, isNew = false) {
-      return `<div class="player-row ${isNew ? 'new' : ''}" data-id="${esc(p.id ?? '')}">
-        <input type="number" min="0" max="99" name="jersey_number" value="${esc(p.jersey_number ?? '')}" placeholder="#" />
-        <input type="text" name="first_name" value="${esc(p.first_name ?? '')}" placeholder="First name" maxlength="60" />
-        <input type="text" name="last_name" value="${esc(p.last_name ?? '')}" placeholder="Last name" maxlength="60" />
-        <input type="text" name="position" list="posList" value="${esc(p.position ?? '')}" placeholder="Pos" maxlength="30" />
-        <input type="text" name="note" class="span2" value="${esc(p.note ?? '')}" placeholder="Grade, height, etc. (optional)" maxlength="120" />
+      if (isNew) {
+        return `<div class="player-row new" data-id="">
+          <input type="number" min="0" max="99" name="jersey_number" value="" placeholder="#" />
+          <input type="text" name="first_name" value="" placeholder="First name" maxlength="60" />
+          <input type="text" name="last_name" value="" placeholder="Last name" maxlength="60" />
+          <input type="text" name="position" list="posList" value="" placeholder="Pos" maxlength="30" />
+          <input type="text" name="note" class="span2" value="" placeholder="Grade, height, etc. (optional)" maxlength="120" />
+          <div class="row-actions">
+            <button class="btn btn-red btn-sm" data-save>Add</button>
+          </div>
+        </div>`;
+      }
+      return `<div class="player-row" data-id="${esc(p.id ?? '')}">
+        ${cellButton('jersey_number', p.jersey_number)}
+        ${cellButton('first_name', p.first_name)}
+        ${cellButton('last_name', p.last_name)}
+        ${cellButton('position', p.position)}
+        ${cellButton('note', p.note)}
         <div class="row-actions">
-          <button class="btn btn-red btn-sm" data-save>${isNew ? 'Add' : 'Save'}</button>
-          ${isNew ? '' : `<button class="btn btn-dark btn-sm" data-del="${esc(p.id)}">Delete</button>`}
+          <button class="btn btn-dark btn-sm" data-del="${esc(p.id)}">Delete</button>
         </div>
       </div>`;
+    }
+    function fieldInput(field, value) {
+      if (field === 'jersey_number') return `<input type="number" min="0" max="99" name="${field}" value="${esc(value ?? '')}" placeholder="#" />`;
+      const max = field === 'note' ? 120 : field === 'position' ? 30 : 60;
+      const list = field === 'position' ? ' list="posList"' : '';
+      const span = field === 'note' ? ' span2' : '';
+      return `<input type="text" class="${span.trim()}" name="${field}" value="${esc(value ?? '')}" maxlength="${max}"${list} />`;
+    }
+    function restoreCell(row, field, value) {
+      const current = row.querySelector(`[name="${field}"], .cell[data-field="${field}"]`);
+      if (!current) return;
+      current.outerHTML = cellButton(field, value);
+      row.querySelector(`.cell[data-field="${field}"]`)?.addEventListener('click', (e) => startCellEdit(e.currentTarget));
+    }
+    async function startCellEdit(cell) {
+      const rowId = cell.closest('.player-row')?.dataset.id;
+      const nextField = cell.dataset.field;
+      if (editingCell) {
+        const saved = await commitCellEdit();
+        if (!saved) return;
+        cell = document.querySelector(`.player-row[data-id="${rowId}"] .cell[data-field="${nextField}"]`);
+        if (!cell) return;
+      }
+      const row = cell.closest('.player-row');
+      const field = cell.dataset.field;
+      const original = cell.dataset.value ?? '';
+      cell.outerHTML = fieldInput(field, original);
+      const input = row.querySelector(`[name="${field}"]`);
+      editingCell = { row, field, input, original, saving: false, commitPromise: null };
+      input.focus();
+      input.select();
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); commitCellEdit(); }
+        if (e.key === 'Escape') { e.preventDefault(); cancelCellEdit(); }
+      });
+      input.addEventListener('blur', () => {
+        setTimeout(() => { if (editingCell?.input === input) commitCellEdit(); }, 120);
+      });
+    }
+    function cancelCellEdit() {
+      if (!editingCell || editingCell.saving) return;
+      const { row, field, original } = editingCell;
+      editingCell = null;
+      restoreCell(row, field, original);
+    }
+    function normalizeField(field, raw) {
+      const value = String(raw ?? '').trim();
+      if (field === 'jersey_number') {
+        if (value === '') return { ok: true, value: null };
+        const num = Number(value);
+        if (!Number.isInteger(num) || num < 0 || num > 99) return { ok: false, error: 'Jersey number must be between 0 and 99.' };
+        return { ok: true, value: num };
+      }
+      if (field === 'first_name') {
+        if (!value) return { ok: false, error: 'First name is required.' };
+        return { ok: true, value };
+      }
+      if (field === 'last_name') return { ok: true, value };
+      return { ok: true, value: value || null };
+    }
+    async function commitCellEdit() {
+      if (!editingCell) return true;
+      if (editingCell.commitPromise) return editingCell.commitPromise;
+      const current = editingCell;
+      current.commitPromise = (async () => {
+        const parsed = normalizeField(current.field, current.input.value);
+        if (!parsed.ok) {
+          status('playerStatus', parsed.error, false);
+          current.input.focus();
+          current.commitPromise = null;
+          return false;
+        }
+        const originalParsed = normalizeField(current.field, current.original);
+        if (originalParsed.ok && originalParsed.value === parsed.value) {
+          editingCell = null;
+          restoreCell(current.row, current.field, current.original);
+          return true;
+        }
+        current.saving = true;
+        current.input.disabled = true;
+        const id = current.row.dataset.id;
+        const patch = { [current.field]: parsed.value };
+        const { data, error } = await sb.from('bdelite_players').update(patch).eq('id', id).select('*');
+        if (error || !data?.length) {
+          current.saving = false;
+          current.input.disabled = false;
+          current.commitPromise = null;
+          status('playerStatus', error?.message || 'The database did not save that field. Sign in again and retry.', false);
+          current.input.focus();
+          return false;
+        }
+        editingCell = null;
+        await loadPlayers();
+        status('playerStatus', `Saved ${FIELD_LABELS[current.field]} to the database. Other fields on that row were left unchanged.`);
+        return true;
+      })();
+      return current.commitPromise;
     }
     function readRow(row) {
       const v = (n) => row.querySelector(`[name=${n}]`).value.trim();
@@ -300,7 +425,8 @@
       status('playerStatus', id ? 'Saved to the database — live on the site now.' : 'Player saved to the database — live on the site now.');
     }
     async function deletePlayer(id, row) {
-      const name = `${row.querySelector('[name=first_name]').value} ${row.querySelector('[name=last_name]').value}`.trim();
+      const fieldValue = (field) => row.querySelector(`[name=${field}]`)?.value ?? row.querySelector(`[data-field="${field}"]`)?.dataset.value ?? '';
+      const name = `${fieldValue('first_name')} ${fieldValue('last_name')}`.trim();
       if (!confirm(`Remove ${name || 'this player'} from the ${currentTeam.toUpperCase()} roster?`)) return;
       const { data, error } = await sb.from('bdelite_players').delete().eq('id', id).select('id');
       if (error) return status('playerStatus', error.message, false);
