@@ -72,6 +72,7 @@
       <nav class="nav-links" id="navLinks">
         <a href="../roster/8u/" target="_blank" rel="noopener">8U Page ↗</a>
         <a href="../roster/10u/" target="_blank" rel="noopener">10U Page ↗</a>
+        <a href="../roster/12u/" target="_blank" rel="noopener">12U Page ↗</a>
         <a href="../roster/18u/" target="_blank" rel="noopener">18U Page ↗</a>
         <a href="../" class="nav-home">← Site</a>
       </nav>
@@ -169,8 +170,14 @@
 
     let teams = [], currentTeam = null, recovering = false;
     let editingCell = null;
+    let teamFillCounts = {};
     const rosterSizeOf = (team) => team?.roster_size ?? DEFAULT_ROSTER_SIZE;
     const FIELD_LABELS = { jersey_number: 'jersey number', first_name: 'first name', last_name: 'last name', position: 'position', note: 'note' };
+    const ageRank = (team) => {
+      const match = String(team?.name ?? team?.id ?? '').match(/(\d+)/);
+      return match ? Number(match[1]) : 999;
+    };
+    const sortTeams = (list) => [...list].sort((a, b) => ageRank(a) - ageRank(b) || (a.sort_order ?? 0) - (b.sort_order ?? 0) || String(a.name).localeCompare(String(b.name)));
 
     // ---------- Auth ----------
     async function route() {
@@ -210,15 +217,44 @@
     $('signOutBtn').addEventListener('click', async () => { await sb.auth.signOut(); location.hash = ''; route(); });
 
     // ---------- Teams & players ----------
+    async function ensureTwelveU(existing) {
+      if (existing.some((t) => t.id === '12u')) return existing;
+      const { error } = await sb.from('bdelite_teams').insert({ id: '12u', name: '12U', roster_size: DEFAULT_ROSTER_SIZE, sort_order: 3 }).select('id');
+      if (error && error.code !== '23505') {
+        status('playerStatus', `12U could not be created yet: ${error.message}`, false);
+        return existing;
+      }
+      const { data, error: reloadError } = await sb.from('bdelite_teams').select('*');
+      if (reloadError) return existing;
+      return data;
+    }
+    async function refreshTeamFillCounts() {
+      const { data, error } = await sb.from('bdelite_players').select('team_id');
+      if (error) return;
+      teamFillCounts = {};
+      data.forEach((p) => { teamFillCounts[p.team_id] = (teamFillCounts[p.team_id] ?? 0) + 1; });
+    }
     async function loadApp() {
-      const { data, error } = await sb.from('bdelite_teams').select('*').order('sort_order');
+      const { data, error } = await sb.from('bdelite_teams').select('*');
       if (error) return status('playerStatus', error.message, false);
-      teams = data; currentTeam = currentTeam ?? teams[0]?.id;
+      teams = sortTeams(await ensureTwelveU(data ?? []));
+      currentTeam = currentTeam && teams.some((t) => t.id === currentTeam) ? currentTeam : teams[0]?.id;
+      await refreshTeamFillCounts();
       renderTabs(); await loadPlayers(); await loadEditors();
     }
     function renderTabs() {
-      $('teamTabs').innerHTML = teams.map((t) => `<button class="tab ${t.id === currentTeam ? 'active' : ''}" data-id="${esc(t.id)}">${esc(t.name)}</button>`).join('');
-      $('teamTabs').querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => { currentTeam = b.dataset.id; renderTabs(); loadPlayers(); }));
+      $('teamTabs').innerHTML = teams.map((t) => {
+        const filled = teamFillCounts[t.id] ?? 0;
+        const size = Math.max(rosterSizeOf(t), filled);
+        return `<button class="tab ${t.id === currentTeam ? 'active' : ''}" data-id="${esc(t.id)}">${esc(t.name)} (${filled}/${size})</button>`;
+      }).join('');
+      $('teamTabs').querySelectorAll('.tab').forEach((b) => b.addEventListener('click', async () => {
+        if (editingCell) {
+          const saved = await commitCellEdit();
+          if (!saved) return;
+        }
+        currentTeam = b.dataset.id; renderTabs(); loadPlayers();
+      }));
       $('viewPageLink').href = `../roster/${currentTeam}/`;
     }
     function renderSlotBar(team, filled) {
@@ -256,6 +292,8 @@
           ${canAdd ? playerRow({}, true) : ''}
           ${openRows}
           <datalist id="posList">${POSITIONS.map((p) => `<option value="${p}">`).join('')}</datalist>`;
+        teamFillCounts[currentTeam] = data.length;
+        renderTabs();
         renderSlotBar(team, data.length);
         status('playerStatus', canAdd
           ? `${data.length} of ${size} ${team.name} spots filled.`

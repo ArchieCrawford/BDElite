@@ -3,16 +3,17 @@
 -- Live site tables: public.bdelite_teams.roster_size (not the unused bdelite.divisions schema).
 --
 -- Non-destructive:
---   * Does not DELETE, TRUNCATE, or DROP player, editor, or team rows
+--   * Does not DELETE, TRUNCATE, or DROP player, editor, or existing team rows
 --   * Does not rewrite names, numbers, positions, notes, or editor emails
---   * Only updates bdelite_teams.roster_size (and adds a default, check, and guard trigger)
---   * Target size is GREATEST(12, current player count), so filled rosters stay intact
---   * Aborts if the player, editor, or team row count changes while this script runs
+--   * Inserts 12U only when that team id is missing (ON CONFLICT DO NOTHING)
+--   * Updates bdelite_teams.roster_size to GREATEST(12, current player count)
+--   * Aborts if player/editor counts change, or if any existing team id disappears
 --
 -- Current live snapshot at script authoring (re-check before applying):
---   * 8U: 3 saved players, roster_size 10 → 12
---   * 10U: 0 players, roster_size 10 → 12
---   * 18U: 0 players, roster_size 17 → 12
+--   * 8U: 6 saved players, roster_size 10 → 12
+--   * 10U: 7 saved players, roster_size 10 → 12
+--   * 12U: missing → insert with roster_size 12
+--   * 18U: 1 saved player, roster_size 17 → 12
 --   * If any team already has more than 12 players, roster_size stays at the player count
 
 create temporary table if not exists bdelite_roster_size_guard (
@@ -21,15 +22,29 @@ create temporary table if not exists bdelite_roster_size_guard (
   teams_before int not null
 );
 
+create temporary table if not exists bdelite_existing_team_ids (
+  id text primary key
+);
+
 delete from bdelite_roster_size_guard;
+delete from bdelite_existing_team_ids;
+
 insert into bdelite_roster_size_guard (players_before, editors_before, teams_before)
 select
   (select count(*) from public.bdelite_players),
   (select count(*) from public.bdelite_editors),
   (select count(*) from public.bdelite_teams);
 
+insert into bdelite_existing_team_ids (id)
+select id from public.bdelite_teams;
+
 alter table public.bdelite_teams
   alter column roster_size set default 12;
+
+-- Add 12U only if it is not already present. Existing teams are left in place.
+insert into public.bdelite_teams (id, name, roster_size, sort_order)
+values ('12u', '12U', 12, 3)
+on conflict (id) do nothing;
 
 update public.bdelite_teams t
 set roster_size = greatest(
@@ -55,8 +70,14 @@ begin
   if (select count(*) from public.bdelite_editors) <> g.editors_before then
     raise exception 'Aborting: bdelite_editors row count changed during roster-size update.';
   end if;
-  if (select count(*) from public.bdelite_teams) <> g.teams_before then
-    raise exception 'Aborting: bdelite_teams row count changed during roster-size update.';
+  if (select count(*) from public.bdelite_teams) < g.teams_before then
+    raise exception 'Aborting: bdelite_teams row count dropped during roster-size update.';
+  end if;
+  if exists (
+    select 1 from bdelite_existing_team_ids e
+    where not exists (select 1 from public.bdelite_teams t where t.id = e.id)
+  ) then
+    raise exception 'Aborting: an existing team id disappeared during roster-size update.';
   end if;
 end $$;
 
@@ -95,3 +116,4 @@ comment on column public.bdelite_teams.roster_size is
   'Number of roster slots shown for this age group on bdel1te.com. Default 12; editors can add or remove slots from /admin.';
 
 drop table if exists bdelite_roster_size_guard;
+drop table if exists bdelite_existing_team_ids;
