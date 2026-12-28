@@ -2,11 +2,31 @@
 -- Apply this on the TAYP Supabase project (ehxustkupuqwrxgflicm) after merge.
 -- Live site tables: public.bdelite_teams.roster_size (not the unused bdelite.divisions schema).
 --
--- Safe for existing players:
---   * 8U currently has 2 saved players and roster_size 10 → becomes 12
---   * 10U currently has 0 players and roster_size 10 → becomes 12
---   * 18U currently has 0 players and roster_size 17 → becomes 12
+-- Non-destructive:
+--   * Does not DELETE, TRUNCATE, or DROP player, editor, or team rows
+--   * Does not rewrite names, numbers, positions, notes, or editor emails
+--   * Only updates bdelite_teams.roster_size (and adds a default, check, and guard trigger)
+--   * Target size is GREATEST(12, current player count), so filled rosters stay intact
+--   * Aborts if the player, editor, or team row count changes while this script runs
+--
+-- Current live snapshot at script authoring (re-check before applying):
+--   * 8U: 3 saved players, roster_size 10 → 12
+--   * 10U: 0 players, roster_size 10 → 12
+--   * 18U: 0 players, roster_size 17 → 12
 --   * If any team already has more than 12 players, roster_size stays at the player count
+
+create temporary table if not exists bdelite_roster_size_guard (
+  players_before int not null,
+  editors_before int not null,
+  teams_before int not null
+);
+
+delete from bdelite_roster_size_guard;
+insert into bdelite_roster_size_guard (players_before, editors_before, teams_before)
+select
+  (select count(*) from public.bdelite_players),
+  (select count(*) from public.bdelite_editors),
+  (select count(*) from public.bdelite_teams);
 
 alter table public.bdelite_teams
   alter column roster_size set default 12;
@@ -23,6 +43,22 @@ alter table public.bdelite_teams
 alter table public.bdelite_teams
   add constraint bdelite_teams_roster_size_range
   check (roster_size between 1 and 40);
+
+do $$
+declare
+  g bdelite_roster_size_guard%rowtype;
+begin
+  select * into g from bdelite_roster_size_guard;
+  if (select count(*) from public.bdelite_players) <> g.players_before then
+    raise exception 'Aborting: bdelite_players row count changed during roster-size update.';
+  end if;
+  if (select count(*) from public.bdelite_editors) <> g.editors_before then
+    raise exception 'Aborting: bdelite_editors row count changed during roster-size update.';
+  end if;
+  if (select count(*) from public.bdelite_teams) <> g.teams_before then
+    raise exception 'Aborting: bdelite_teams row count changed during roster-size update.';
+  end if;
+end $$;
 
 -- Editors may change roster_size from /admin, but never below the filled player count
 -- and never outside 1–40. Players themselves are never deleted by this rule.
@@ -57,3 +93,5 @@ create trigger bdelite_teams_guard_roster_size
 
 comment on column public.bdelite_teams.roster_size is
   'Number of roster slots shown for this age group on bdel1te.com. Default 12; editors can add or remove slots from /admin.';
+
+drop table if exists bdelite_roster_size_guard;
