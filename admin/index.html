@@ -29,10 +29,20 @@
     .tab { font-family: var(--font-accent); letter-spacing: 0.1em; font-size: 1.1rem; padding: 0.5rem 1.1rem; border: 1px solid rgba(232,20,28,0.5); color: var(--silver); background: var(--black); cursor: pointer; }
     .tab.active { background: var(--red); color: var(--white); border-color: var(--red); }
     .players { display: grid; gap: 0.6rem; }
+    .slot-bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin: 0 0 1.1rem; padding: 0.9rem 1rem; background: var(--black); border: 1px solid rgba(232,20,28,0.35); }
+    .slot-count { font-family: var(--font-display); font-size: 1.45rem; color: var(--white); line-height: 1.1; }
+    .slot-count em { color: var(--red); font-style: normal; }
     .player-row { display: grid; grid-template-columns: 64px 1fr 1fr 110px 1fr auto; gap: 0.5rem; align-items: center; background: var(--black); border: 1px solid rgba(255,255,255,0.08); padding: 0.6rem; }
     .player-row.head { background: transparent; border: 0; padding: 0 0.6rem; font-family: var(--font-accent); letter-spacing: 0.1em; color: var(--red); font-size: 0.9rem; }
     .player-row.new { border: 1px dashed rgba(232,20,28,0.6); }
+    .player-row.open-slot { border: 1px dashed rgba(232,20,28,0.45); color: var(--gray); min-height: 3.1rem; }
+    .player-row.open-slot .open-label { font-family: var(--font-accent); letter-spacing: 0.16em; color: var(--gray); }
+    .btn-sm:disabled { opacity: 0.45; cursor: not-allowed; }
     .player-row input { padding: 0.45rem 0.6rem; font-size: 0.95rem; }
+    .player-row .cell { background: transparent; border: 1px solid transparent; color: var(--silver); text-align: left; padding: 0.45rem 0.6rem; cursor: text; width: 100%; font: 0.95rem var(--font-body); }
+    .player-row .cell:hover, .player-row .cell:focus { border-color: rgba(232,20,28,0.55); background: #141418; outline: none; }
+    .player-row .cell.empty { color: var(--gray); }
+    .player-row .cell.saving { opacity: 0.65; }
     .status { margin-top: 0.8rem; min-height: 1.2em; font-size: 0.9rem; }
     .status.ok { color: #6fd36f; } .status.err { color: var(--red); }
     .editors li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.5rem 0; border-bottom: 1px solid rgba(255,255,255,0.07); list-style: none; }
@@ -62,6 +72,7 @@
       <nav class="nav-links" id="navLinks">
         <a href="../roster/8u/" target="_blank" rel="noopener">8U Page ↗</a>
         <a href="../roster/10u/" target="_blank" rel="noopener">10U Page ↗</a>
+        <a href="../roster/12u/" target="_blank" rel="noopener">12U Page ↗</a>
         <a href="../roster/18u/" target="_blank" rel="noopener">18U Page ↗</a>
         <a href="../" class="nav-home">← Site</a>
       </nav>
@@ -78,14 +89,12 @@
     <!-- ===== Login ===== -->
     <section id="viewLogin" class="card is-hidden">
       <h2>ROSTER <em>ADMIN</em></h2>
-      <p class="muted" style="margin-bottom:1.2rem">Sign in with your TAYP account. Only approved editors can make changes.</p>
+      <p class="muted" style="margin-bottom:1.2rem">Sign in with your TAYP email and password. Only approved editors can make changes.</p>
       <form id="loginForm">
         <div class="field"><label for="loginEmail">Email</label><input type="email" id="loginEmail" autocomplete="username" required /></div>
         <div class="field"><label for="loginPass">Password</label><input type="password" id="loginPass" autocomplete="current-password" required /></div>
         <button type="submit" class="btn btn-red btn-block">Sign In</button>
       </form>
-      <div class="divider">or</div>
-      <button class="btn btn-dark btn-block" id="magicBtn">Email me a one-time sign-in link</button>
       <p class="muted" style="margin-top:0.8rem"><button class="link-btn" id="forgotBtn">Forgot password?</button></p>
       <p class="status" id="loginStatus"></p>
     </section>
@@ -114,6 +123,17 @@
           <a class="btn btn-dark btn-sm" href="../roster/8u/" target="_blank" rel="noopener" id="viewPageLink">View live page ↗</a>
         </div>
         <div class="tabs" id="teamTabs"></div>
+        <div class="slot-bar" id="slotBar">
+          <div>
+            <div class="slot-count" id="slotCount">12 <em>SLOTS</em></div>
+            <p class="muted" id="slotHint">Add or take away roster spots for this age group. Changes save immediately and show on the live roster page.</p>
+            <p class="muted">Click any player field to edit just that value. It saves to the database when you leave the field or press Enter. Other fields on the row stay unchanged.</p>
+          </div>
+          <div class="row-actions">
+            <button type="button" class="btn btn-dark btn-sm" id="removeSlotBtn">Take away slot</button>
+            <button type="button" class="btn btn-red btn-sm" id="addSlotBtn">Add slot</button>
+          </div>
+        </div>
         <div class="players" id="players"></div>
         <p class="status" id="playerStatus"></p>
       </div>
@@ -144,8 +164,20 @@
     const status = (id, msg, ok = true) => { const el = $(id); el.textContent = msg; el.className = 'status ' + (msg ? (ok ? 'ok' : 'err') : ''); };
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const POSITIONS = ['QB', 'WR', 'RB', 'TE', 'C', 'DB', 'CB', 'S', 'LB', 'ATH'];
+    const DEFAULT_ROSTER_SIZE = 12;
+    const MIN_SLOTS = 1;
+    const MAX_SLOTS = 40;
 
     let teams = [], currentTeam = null, recovering = false;
+    let editingCell = null;
+    let teamFillCounts = {};
+    const rosterSizeOf = (team) => team?.roster_size ?? DEFAULT_ROSTER_SIZE;
+    const FIELD_LABELS = { jersey_number: 'jersey number', first_name: 'first name', last_name: 'last name', position: 'position', note: 'note' };
+    const ageRank = (team) => {
+      const match = String(team?.name ?? team?.id ?? '').match(/(\d+)/);
+      return match ? Number(match[1]) : 999;
+    };
+    const sortTeams = (list) => [...list].sort((a, b) => ageRank(a) - ageRank(b) || (a.sort_order ?? 0) - (b.sort_order ?? 0) || String(a.name).localeCompare(String(b.name)));
 
     // ---------- Auth ----------
     async function route() {
@@ -170,12 +202,6 @@
       const { error } = await sb.auth.signInWithPassword({ email: $('loginEmail').value.trim(), password: $('loginPass').value });
       status('loginStatus', error ? error.message : '', !error);
     });
-    $('magicBtn').addEventListener('click', async () => {
-      const email = $('loginEmail').value.trim();
-      if (!email) return status('loginStatus', 'Enter your email above first.', false);
-      const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + '/admin/', shouldCreateUser: false } });
-      status('loginStatus', error ? error.message : 'Check your email for a sign-in link.', !error);
-    });
     $('forgotBtn').addEventListener('click', async () => {
       const email = $('loginEmail').value.trim();
       if (!email) return status('loginStatus', 'Enter your email above first.', false);
@@ -191,45 +217,224 @@
     $('signOutBtn').addEventListener('click', async () => { await sb.auth.signOut(); location.hash = ''; route(); });
 
     // ---------- Teams & players ----------
+    async function ensureTwelveU(existing) {
+      if (existing.some((t) => t.id === '12u')) return existing;
+      const { error } = await sb.from('bdelite_teams').insert({ id: '12u', name: '12U', roster_size: DEFAULT_ROSTER_SIZE, sort_order: 3 }).select('id');
+      if (error && error.code !== '23505') {
+        status('playerStatus', `12U could not be created yet: ${error.message}`, false);
+        return existing;
+      }
+      const { data, error: reloadError } = await sb.from('bdelite_teams').select('*');
+      if (reloadError) return existing;
+      return data;
+    }
+    async function refreshTeamFillCounts() {
+      const { data, error } = await sb.from('bdelite_players').select('team_id');
+      if (error) return;
+      teamFillCounts = {};
+      data.forEach((p) => { teamFillCounts[p.team_id] = (teamFillCounts[p.team_id] ?? 0) + 1; });
+    }
     async function loadApp() {
-      const { data, error } = await sb.from('bdelite_teams').select('*').order('sort_order');
+      const { data, error } = await sb.from('bdelite_teams').select('*');
       if (error) return status('playerStatus', error.message, false);
-      teams = data; currentTeam = currentTeam ?? teams[0]?.id;
+      teams = sortTeams(await ensureTwelveU(data ?? []));
+      currentTeam = currentTeam && teams.some((t) => t.id === currentTeam) ? currentTeam : teams[0]?.id;
+      await refreshTeamFillCounts();
       renderTabs(); await loadPlayers(); await loadEditors();
     }
     function renderTabs() {
-      $('teamTabs').innerHTML = teams.map((t) => `<button class="tab ${t.id === currentTeam ? 'active' : ''}" data-id="${esc(t.id)}">${esc(t.name)}</button>`).join('');
-      $('teamTabs').querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => { currentTeam = b.dataset.id; renderTabs(); loadPlayers(); }));
+      $('teamTabs').innerHTML = teams.map((t) => {
+        const filled = teamFillCounts[t.id] ?? 0;
+        const size = Math.max(rosterSizeOf(t), filled);
+        return `<button class="tab ${t.id === currentTeam ? 'active' : ''}" data-id="${esc(t.id)}">${esc(t.name)} (${filled}/${size})</button>`;
+      }).join('');
+      $('teamTabs').querySelectorAll('.tab').forEach((b) => b.addEventListener('click', async () => {
+        if (editingCell) {
+          const saved = await commitCellEdit();
+          if (!saved) return;
+        }
+        currentTeam = b.dataset.id; renderTabs(); loadPlayers();
+      }));
       $('viewPageLink').href = `../roster/${currentTeam}/`;
     }
+    function renderSlotBar(team, filled) {
+      const size = rosterSizeOf(team);
+      $('slotCount').innerHTML = `${size} <em>SLOTS</em>`;
+      $('slotHint').textContent = `${filled} of ${size} ${team?.name ?? ''} spots filled. Add or take away roster spots for this age group. Changes save to the database and show on the live roster page.`;
+      $('removeSlotBtn').disabled = size <= MIN_SLOTS || size <= filled;
+      $('addSlotBtn').disabled = size >= MAX_SLOTS;
+    }
+    function openSlotRow() {
+      return `<div class="player-row open-slot"><span>#</span><span class="open-label">OPEN</span><span class="muted span2">Empty roster slot</span></div>`;
+    }
+    async function refreshCurrentTeam() {
+      const { data, error } = await sb.from('bdelite_teams').select('*').eq('id', currentTeam).maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('This age group was not found in the database.');
+      teams = teams.map((t) => t.id === data.id ? data : t);
+      if (!teams.some((t) => t.id === data.id)) teams.push(data);
+      return data;
+    }
     async function loadPlayers() {
-      const { data, error } = await sb.from('bdelite_players').select('*').eq('team_id', currentTeam)
-        .order('jersey_number', { ascending: true, nullsFirst: false }).order('last_name');
-      if (error) return status('playerStatus', error.message, false);
-      const team = teams.find((t) => t.id === currentTeam);
-      const rows = data.map((p) => playerRow(p)).join('');
-      $('players').innerHTML = `
-        <div class="player-row head"><span>#</span><span>First</span><span>Last</span><span>Pos</span><span>Note</span><span></span></div>
-        ${rows}
-        ${playerRow({}, true)}
-        <datalist id="posList">${POSITIONS.map((p) => `<option value="${p}">`).join('')}</datalist>`;
-      status('playerStatus', `${data.length} of ${team?.roster_size ?? '?'} ${team?.name ?? ''} spots filled.`);
-      $('players').querySelectorAll('[data-save]').forEach((b) => b.addEventListener('click', () => savePlayer(b.closest('.player-row'))));
-      $('players').querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => deletePlayer(b.dataset.del, b.closest('.player-row'))));
-      $('players').querySelectorAll('.player-row input').forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); savePlayer(i.closest('.player-row')); } }));
+      try {
+        const team = await refreshCurrentTeam();
+        const { data, error } = await sb.from('bdelite_players').select('*').eq('team_id', currentTeam)
+          .order('jersey_number', { ascending: true, nullsFirst: false }).order('last_name');
+        if (error) return status('playerStatus', error.message, false);
+        const size = Math.max(rosterSizeOf(team), data.length);
+        const openCount = Math.max(0, size - data.length);
+        const canAdd = data.length < size;
+        const rows = data.map((p) => playerRow(p)).join('');
+        const openRows = Array.from({ length: canAdd ? Math.max(0, openCount - 1) : openCount }, openSlotRow).join('');
+        $('players').innerHTML = `
+          <div class="player-row head"><span>#</span><span>First</span><span>Last</span><span>Pos</span><span>Note</span><span></span></div>
+          ${rows}
+          ${canAdd ? playerRow({}, true) : ''}
+          ${openRows}
+          <datalist id="posList">${POSITIONS.map((p) => `<option value="${p}">`).join('')}</datalist>`;
+        teamFillCounts[currentTeam] = data.length;
+        renderTabs();
+        renderSlotBar(team, data.length);
+        status('playerStatus', canAdd
+          ? `${data.length} of ${size} ${team.name} spots filled.`
+          : `${team.name} is full (${data.length} of ${size}). Add a slot to put another player on the roster.`);
+        editingCell = null;
+        $('players').querySelectorAll('[data-save]').forEach((b) => b.addEventListener('click', () => savePlayer(b.closest('.player-row'))));
+        $('players').querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => deletePlayer(b.dataset.del, b.closest('.player-row'))));
+        $('players').querySelectorAll('.player-row.new input').forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); savePlayer(i.closest('.player-row')); } }));
+        $('players').querySelectorAll('.player-row .cell').forEach((cell) => cell.addEventListener('click', () => startCellEdit(cell)));
+      } catch (err) {
+        status('playerStatus', err.message || 'Could not load this roster from the database.', false);
+      }
+    }
+    function displayValue(field, value) {
+      if (value === null || value === undefined || value === '') return field === 'jersey_number' ? '#' : '—';
+      return String(value);
+    }
+    function cellButton(field, value) {
+      const empty = value === null || value === undefined || value === '';
+      return `<button type="button" class="cell ${empty ? 'empty' : ''} ${field === 'note' ? 'span2' : ''}" data-field="${field}" data-value="${esc(value ?? '')}" title="Click to edit ${FIELD_LABELS[field]}">${esc(displayValue(field, value))}</button>`;
     }
     function playerRow(p, isNew = false) {
-      return `<div class="player-row ${isNew ? 'new' : ''}" data-id="${esc(p.id ?? '')}">
-        <input type="number" min="0" max="99" name="jersey_number" value="${esc(p.jersey_number ?? '')}" placeholder="#" />
-        <input type="text" name="first_name" value="${esc(p.first_name ?? '')}" placeholder="First name" maxlength="60" />
-        <input type="text" name="last_name" value="${esc(p.last_name ?? '')}" placeholder="Last name" maxlength="60" />
-        <input type="text" name="position" list="posList" value="${esc(p.position ?? '')}" placeholder="Pos" maxlength="30" />
-        <input type="text" name="note" class="span2" value="${esc(p.note ?? '')}" placeholder="Grade, height, etc. (optional)" maxlength="120" />
+      if (isNew) {
+        return `<div class="player-row new" data-id="">
+          <input type="number" min="0" max="99" name="jersey_number" value="" placeholder="#" />
+          <input type="text" name="first_name" value="" placeholder="First name" maxlength="60" />
+          <input type="text" name="last_name" value="" placeholder="Last name" maxlength="60" />
+          <input type="text" name="position" list="posList" value="" placeholder="Pos" maxlength="30" />
+          <input type="text" name="note" class="span2" value="" placeholder="Grade, height, etc. (optional)" maxlength="120" />
+          <div class="row-actions">
+            <button class="btn btn-red btn-sm" data-save>Add</button>
+          </div>
+        </div>`;
+      }
+      return `<div class="player-row" data-id="${esc(p.id ?? '')}">
+        ${cellButton('jersey_number', p.jersey_number)}
+        ${cellButton('first_name', p.first_name)}
+        ${cellButton('last_name', p.last_name)}
+        ${cellButton('position', p.position)}
+        ${cellButton('note', p.note)}
         <div class="row-actions">
-          <button class="btn btn-red btn-sm" data-save>${isNew ? 'Add' : 'Save'}</button>
-          ${isNew ? '' : `<button class="btn btn-dark btn-sm" data-del="${esc(p.id)}">Delete</button>`}
+          <button class="btn btn-dark btn-sm" data-del="${esc(p.id)}">Delete</button>
         </div>
       </div>`;
+    }
+    function fieldInput(field, value) {
+      if (field === 'jersey_number') return `<input type="number" min="0" max="99" name="${field}" value="${esc(value ?? '')}" placeholder="#" />`;
+      const max = field === 'note' ? 120 : field === 'position' ? 30 : 60;
+      const list = field === 'position' ? ' list="posList"' : '';
+      const span = field === 'note' ? ' span2' : '';
+      return `<input type="text" class="${span.trim()}" name="${field}" value="${esc(value ?? '')}" maxlength="${max}"${list} />`;
+    }
+    function restoreCell(row, field, value) {
+      const current = row.querySelector(`[name="${field}"], .cell[data-field="${field}"]`);
+      if (!current) return;
+      current.outerHTML = cellButton(field, value);
+      row.querySelector(`.cell[data-field="${field}"]`)?.addEventListener('click', (e) => startCellEdit(e.currentTarget));
+    }
+    async function startCellEdit(cell) {
+      const rowId = cell.closest('.player-row')?.dataset.id;
+      const nextField = cell.dataset.field;
+      if (editingCell) {
+        const saved = await commitCellEdit();
+        if (!saved) return;
+        cell = document.querySelector(`.player-row[data-id="${rowId}"] .cell[data-field="${nextField}"]`);
+        if (!cell) return;
+      }
+      const row = cell.closest('.player-row');
+      const field = cell.dataset.field;
+      const original = cell.dataset.value ?? '';
+      cell.outerHTML = fieldInput(field, original);
+      const input = row.querySelector(`[name="${field}"]`);
+      editingCell = { row, field, input, original, saving: false, commitPromise: null };
+      input.focus();
+      input.select();
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); commitCellEdit(); }
+        if (e.key === 'Escape') { e.preventDefault(); cancelCellEdit(); }
+      });
+      input.addEventListener('blur', () => {
+        setTimeout(() => { if (editingCell?.input === input) commitCellEdit(); }, 120);
+      });
+    }
+    function cancelCellEdit() {
+      if (!editingCell || editingCell.saving) return;
+      const { row, field, original } = editingCell;
+      editingCell = null;
+      restoreCell(row, field, original);
+    }
+    function normalizeField(field, raw) {
+      const value = String(raw ?? '').trim();
+      if (field === 'jersey_number') {
+        if (value === '') return { ok: true, value: null };
+        const num = Number(value);
+        if (!Number.isInteger(num) || num < 0 || num > 99) return { ok: false, error: 'Jersey number must be between 0 and 99.' };
+        return { ok: true, value: num };
+      }
+      if (field === 'first_name') {
+        if (!value) return { ok: false, error: 'First name is required.' };
+        return { ok: true, value };
+      }
+      if (field === 'last_name') return { ok: true, value };
+      return { ok: true, value: value || null };
+    }
+    async function commitCellEdit() {
+      if (!editingCell) return true;
+      if (editingCell.commitPromise) return editingCell.commitPromise;
+      const current = editingCell;
+      current.commitPromise = (async () => {
+        const parsed = normalizeField(current.field, current.input.value);
+        if (!parsed.ok) {
+          status('playerStatus', parsed.error, false);
+          current.input.focus();
+          current.commitPromise = null;
+          return false;
+        }
+        const originalParsed = normalizeField(current.field, current.original);
+        if (originalParsed.ok && originalParsed.value === parsed.value) {
+          editingCell = null;
+          restoreCell(current.row, current.field, current.original);
+          return true;
+        }
+        current.saving = true;
+        current.input.disabled = true;
+        const id = current.row.dataset.id;
+        const patch = { [current.field]: parsed.value };
+        const { data, error } = await sb.from('bdelite_players').update(patch).eq('id', id).select('*');
+        if (error || !data?.length) {
+          current.saving = false;
+          current.input.disabled = false;
+          current.commitPromise = null;
+          status('playerStatus', error?.message || 'The database did not save that field. Sign in again and retry.', false);
+          current.input.focus();
+          return false;
+        }
+        editingCell = null;
+        await loadPlayers();
+        status('playerStatus', `Saved ${FIELD_LABELS[current.field]} to the database. Other fields on that row were left unchanged.`);
+        return true;
+      })();
+      return current.commitPromise;
     }
     function readRow(row) {
       const v = (n) => row.querySelector(`[name=${n}]`).value.trim();
@@ -240,18 +445,57 @@
       const p = readRow(row);
       if (!p.first_name) return status('playerStatus', 'First name is required.', false);
       const id = row.dataset.id;
-      const q = id ? sb.from('bdelite_players').update(p).eq('id', id) : sb.from('bdelite_players').insert(p);
-      const { error } = await q;
+      if (!id) {
+        const team = teams.find((t) => t.id === currentTeam);
+        const { count, error: countError } = await sb.from('bdelite_players').select('id', { count: 'exact', head: true }).eq('team_id', currentTeam);
+        if (countError) return status('playerStatus', countError.message, false);
+        if ((count ?? 0) >= rosterSizeOf(team)) {
+          return status('playerStatus', `${team?.name ?? 'This team'} is full. Add a slot before adding another player.`, false);
+        }
+      }
+      const q = id
+        ? sb.from('bdelite_players').update(p).eq('id', id).select('id, first_name, last_name')
+        : sb.from('bdelite_players').insert(p).select('id, first_name, last_name');
+      const { data, error } = await q;
       if (error) return status('playerStatus', error.message, false);
-      await loadPlayers(); status('playerStatus', id ? 'Saved — live on the site now.' : 'Player added — live on the site now.');
+      if (!data?.length) return status('playerStatus', 'The database did not save that player. Sign in again and retry.', false);
+      await loadPlayers();
+      status('playerStatus', id ? 'Saved to the database — live on the site now.' : 'Player saved to the database — live on the site now.');
     }
     async function deletePlayer(id, row) {
-      const name = `${row.querySelector('[name=first_name]').value} ${row.querySelector('[name=last_name]').value}`.trim();
+      const fieldValue = (field) => row.querySelector(`[name=${field}]`)?.value ?? row.querySelector(`[data-field="${field}"]`)?.dataset.value ?? '';
+      const name = `${fieldValue('first_name')} ${fieldValue('last_name')}`.trim();
       if (!confirm(`Remove ${name || 'this player'} from the ${currentTeam.toUpperCase()} roster?`)) return;
-      const { error } = await sb.from('bdelite_players').delete().eq('id', id);
+      const { data, error } = await sb.from('bdelite_players').delete().eq('id', id).select('id');
       if (error) return status('playerStatus', error.message, false);
-      await loadPlayers(); status('playerStatus', 'Player removed.');
+      if (!data?.length) return status('playerStatus', 'The database did not remove that player. Sign in again and retry.', false);
+      await loadPlayers(); status('playerStatus', 'Player removed from the database.');
     }
+    async function changeSlots(delta) {
+      try {
+        const team = await refreshCurrentTeam();
+        const { count, error: countError } = await sb.from('bdelite_players').select('id', { count: 'exact', head: true }).eq('team_id', currentTeam);
+        if (countError) return status('playerStatus', countError.message, false);
+        const filled = count ?? 0;
+        const current = rosterSizeOf(team);
+        const next = current + delta;
+        if (delta > 0 && current >= MAX_SLOTS) return status('playerStatus', `A roster can have at most ${MAX_SLOTS} slots.`, false);
+        if (delta < 0 && current <= MIN_SLOTS) return status('playerStatus', 'Each age group needs at least 1 slot.', false);
+        if (delta < 0 && next < filled) {
+          return status('playerStatus', `Can't take away a filled slot. ${filled} player${filled === 1 ? '' : 's'} ${filled === 1 ? 'is' : 'are'} on the ${team.name} roster — delete a player first.`, false);
+        }
+        if (delta < 0 && !confirm(`Take away 1 open slot from ${team.name}? Saved players will stay on the roster.`)) return;
+        const { data, error } = await sb.from('bdelite_teams').update({ roster_size: next }).eq('id', currentTeam).select('id, roster_size');
+        if (error) return status('playerStatus', error.message, false);
+        if (!data?.length) return status('playerStatus', 'The database did not save the slot change. Sign in again and retry.', false);
+        await loadPlayers();
+        status('playerStatus', `${team.name} now has ${data[0].roster_size} slots. Live roster page updated.`);
+      } catch (err) {
+        status('playerStatus', err.message || 'Could not update slots.', false);
+      }
+    }
+    $('addSlotBtn').addEventListener('click', () => changeSlots(1));
+    $('removeSlotBtn').addEventListener('click', () => changeSlots(-1));
 
     // ---------- Editors ----------
     async function loadEditors() {
