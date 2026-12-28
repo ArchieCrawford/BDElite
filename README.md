@@ -18,6 +18,8 @@ The tryout-alert form uses Netlify Forms (form name `bdelite-tryouts`). Enable F
 
 ## Roster admin (bdel1te.com/admin/)
 
-Rosters are stored in Supabase (the TAYP project, tables `bdelite_teams`, `bdelite_players`, `bdelite_editors`) and the roster pages read them live via `js/roster.js`. The admin page at `/admin/` lets approved editors add, edit, and remove players and manage the editor list. Editors sign in with a TAYP account; only emails in `bdelite_editors` can write (enforced by row-level security). Connection details live in `js/supabase-config.js` (the anon key is public by design).
+Rosters are stored in Supabase (the TAYP project, tables `bdelite_teams`, `bdelite_players`, `bdelite_editors`) and the roster pages read them live via `js/roster.js`. Each age group starts with 12 slots (`bdelite_teams.roster_size`). The admin page at `/admin/` lets approved editors add, edit, and remove players, add or take away roster slots, and manage the editor list. Player and slot changes write to those tables and are read back on reload and on the public roster pages. Removing a slot is blocked when every remaining slot is filled, so saved players are never dropped. Editors sign in with a TAYP email and password; only emails in `bdelite_editors` can write (enforced by row-level security). Connection details live in `js/supabase-config.js` (the anon key is public by design).
 
-For "email me a sign-in link" and password resets to land back on the admin page, `https://bdel1te.com/admin/` must be listed under Authentication → URL Configuration → Redirect URLs in the Supabase project.
+After deploying slot-count changes, apply `sql/bdelite_roster_size_12.sql` on the TAYP Supabase project so every age group is set to 12 slots and the database enforces the add/remove guards.
+
+For password-reset emails to land back on the admin page, `https://bdel1te.com/admin/` must be listed under Authentication → URL Configuration → Redirect URLs in the Supabase project.
