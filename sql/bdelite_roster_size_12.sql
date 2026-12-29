@@ -5,16 +5,11 @@
 -- Non-destructive:
 --   * Does not DELETE, TRUNCATE, or DROP player, editor, or existing team rows
 --   * Does not rewrite names, numbers, positions, notes, or editor emails
---   * Inserts 12U only when that team id is missing (ON CONFLICT DO NOTHING)
+--   * Does not insert a 12U team. 12 is the default roster size, not an age group.
 --   * Updates bdelite_teams.roster_size to GREATEST(12, current player count)
 --   * Aborts if player/editor counts change, or if any existing team id disappears
 --
--- Current live snapshot at script authoring (re-check before applying):
---   * 8U: 6 saved players, roster_size 10 → 12
---   * 10U: 7 saved players, roster_size 10 → 12
---   * 12U: missing → insert with roster_size 12
---   * 18U: 1 saved player, roster_size 17 → 12
---   * If any team already has more than 12 players, roster_size stays at the player count
+-- If any team already has more than 12 players, roster_size stays at the player count.
 
 create temporary table if not exists bdelite_roster_size_guard (
   players_before int not null,
@@ -40,11 +35,6 @@ select id from public.bdelite_teams;
 
 alter table public.bdelite_teams
   alter column roster_size set default 12;
-
--- Add 12U only if it is not already present. Existing teams are left in place.
-insert into public.bdelite_teams (id, name, roster_size, sort_order)
-values ('12u', '12U', 12, 3)
-on conflict (id) do nothing;
 
 update public.bdelite_teams t
 set roster_size = greatest(
