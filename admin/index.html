@@ -72,7 +72,6 @@
       <nav class="nav-links" id="navLinks">
         <a href="../roster/8u/" target="_blank" rel="noopener">8U Page ↗</a>
         <a href="../roster/10u/" target="_blank" rel="noopener">10U Page ↗</a>
-        <a href="../roster/12u/" target="_blank" rel="noopener">12U Page ↗</a>
         <a href="../roster/18u/" target="_blank" rel="noopener">18U Page ↗</a>
         <a href="../" class="nav-home">← Site</a>
       </nav>
@@ -217,17 +216,6 @@
     $('signOutBtn').addEventListener('click', async () => { await sb.auth.signOut(); location.hash = ''; route(); });
 
     // ---------- Teams & players ----------
-    async function ensureTwelveU(existing) {
-      if (existing.some((t) => t.id === '12u')) return existing;
-      const { error } = await sb.from('bdelite_teams').insert({ id: '12u', name: '12U', roster_size: DEFAULT_ROSTER_SIZE, sort_order: 3 }).select('id');
-      if (error && error.code !== '23505') {
-        status('playerStatus', `12U could not be created yet: ${error.message}`, false);
-        return existing;
-      }
-      const { data, error: reloadError } = await sb.from('bdelite_teams').select('*');
-      if (reloadError) return existing;
-      return data;
-    }
     async function refreshTeamFillCounts() {
       const { data, error } = await sb.from('bdelite_players').select('team_id');
       if (error) return;
@@ -237,7 +225,7 @@
     async function loadApp() {
       const { data, error } = await sb.from('bdelite_teams').select('*');
       if (error) return status('playerStatus', error.message, false);
-      teams = sortTeams(await ensureTwelveU(data ?? []));
+      teams = sortTeams((data ?? []).filter((t) => t.id !== '12u'));
       currentTeam = currentTeam && teams.some((t) => t.id === currentTeam) ? currentTeam : teams[0]?.id;
       await refreshTeamFillCounts();
       renderTabs(); await loadPlayers(); await loadEditors();
