@@ -1,3 +1,13 @@
+// Old #tryouts bookmarks should land on Upcoming Events.
+function landOnEventsFromOldHash() {
+  if (location.hash === '#tryouts') {
+    history.replaceState(null, '', '#events');
+    document.getElementById('events')?.scrollIntoView();
+  }
+}
+landOnEventsFromOldHash();
+window.addEventListener('hashchange', landOnEventsFromOldHash);
+
 // Mobile nav toggle
 const navToggle = document.getElementById('navToggle');
 const navLinks = document.getElementById('navLinks');

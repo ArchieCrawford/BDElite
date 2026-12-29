@@ -2,13 +2,13 @@
 
 Website for **BD Elite**, a 7v7 football program coming in 2027 (8U · 10U · 18U). Building Different. Developing Elite.
 
-Static site — no build step. `index.html` is the landing page (Three.js animated hero, program overview, teams, pillars, tryout-alert form); `thanks/` is the form's success page.
+Static site — no build step. `index.html` is the landing page (Three.js animated hero, program overview, teams, pillars, upcoming events, team-alert form); `thanks/` is the form's success page.
 
 ## Deploying (Netlify)
 
 `netlify.toml` is included. In Netlify: **Add new site → Import an existing project → GitHub → this repo → Deploy**. Then attach the domain under **Domain management** (www.bdel1te.com).
 
-The tryout-alert form uses Netlify Forms (form name `bdelite-tryouts`). Enable Forms on the site and add an email notification under **Project configuration → Notifications**.
+The team-alert form uses Netlify Forms (form name `bdelite-tryouts`). Enable Forms on the site and add an email notification under **Project configuration → Notifications**.
 
 ## Customizing
 
